@@ -1,7 +1,4 @@
-mod cgroups;
-mod ui;
-mod watcher;
-
+use cgroup_sentinel::{cgroups, ui, watcher};
 use clap::{Parser, Subcommand};
 use colored::*;
 
@@ -34,17 +31,26 @@ fn main() -> anyhow::Result<()> {
             ui::run_dashboard()?;
         }
         Commands::Daemon { threshold } => {
-            let watcher = watcher::MemoryWatcher::new(threshold);
+            let watcher = watcher::MemoryWatcher::new(threshold)?;
             watcher.run_daemon()?;
         }
         Commands::Status => {
             let mem = cgroups::CgroupMemoryInfo::read_from_cgroup_root()?;
             let current_gb = mem.current_bytes as f64 / 1024.0 / 1024.0 / 1024.0;
-            let max_gb = mem.max_bytes.unwrap_or(1024 * 1024 * 1024 * 16) as f64 / 1024.0 / 1024.0 / 1024.0;
+            let max_bytes = mem.effective_limit_bytes();
+            let max_gb = max_bytes as f64 / 1024.0 / 1024.0 / 1024.0;
+            let ratio = mem.memory_ratio();
 
             println!("{}", "🛡️ CGROUP-SENTINEL STATUS".bold().green());
-            println!("Consumo Atual: {} GB / {} GB", format!("{:.2}", current_gb).bold().cyan(), format!("{:.2}", max_gb).white());
+            println!("Cgroup: {}", mem.cgroup_path.cyan());
+            println!(
+                "Consumo Atual: {} GB / {} GB ({:.1}%)",
+                format!("{:.2}", current_gb).bold().cyan(),
+                format!("{:.2}", max_gb).white(),
+                ratio * 100.0
+            );
             println!("OOM Events: {}", mem.oom_events.to_string().yellow());
+            println!("OOM Kill Events: {}", mem.oom_kill_events.to_string().red());
             println!("PSI Pressure: {:.2}%", mem.psi_some_avg10 * 100.0);
         }
     }
